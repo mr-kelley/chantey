@@ -1,6 +1,6 @@
 [project]
 name = "chantey"
-version = "0.7.0"
+version = "0.7.2"
 description = "Sheet-music pipeline: canonical MusicXML in; audio (piano + hornpipe synth), notation (PDF/SVG), measure diffs, and a side-by-side comparison page out."
 readme = "README.md"
 license = "Apache-2.0"

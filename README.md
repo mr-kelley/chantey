@@ -58,7 +58,7 @@ rendered audio.
 | Command | Does |
 |---------|------|
 | `info <score> [--sfz path]` | Structural summary: parts (measures, and quarter lengths as rendered), keys/times/tempos, note count, repeats. Under each part with an SFZ (its `CHANTEY_SFZ_MAP` entry, else `--sfz`), that SFZ's keyswitch map — see [Keyswitches](#keyswitches-keyswitch-curves). |
-| `ingest <pdf\|mxl\|musicxml> [-o out]` | Canonical `.musicxml`. PDFs go through Audiveris OMR (headless; chantey handles the flatpak `--filesystem` plumbing) and get a proofing reminder — born-digital MusicXML is always preferred. |
+| `ingest <pdf\|mxl\|musicxml> [-o out] [--omr-option KEY=VALUE]...` | Canonical `.musicxml`. PDFs go through Audiveris OMR (headless; chantey handles the flatpak `--filesystem` plumbing) and get a proofing reminder — born-digital MusicXML is always preferred. `--omr-option` (PDF only, repeatable) passes `-option KEY=VALUE` to Audiveris, e.g. `org.audiveris.omr.sheet.ScaleBuilder.beamMaxFraction=0.7` for lost beams. |
 | `render <score> [--voice piano\|synth\|both] [--engine fluidsynth\|sfizz] [--sfz path] [--fx dry\|light\|default] [--expression file] [--no-pdf] [-o dir]` | `<stem>.piano.wav` (FluidSynth, dry by default — see [Piano-voice effects](#piano-voice-effects---fx); or sfizz, one SFZ per part — see [Piano-voice engine](#piano-voice-engine---engine); controller curves from a sidecar — see [Expression sidecar](#expression-sidecar---expression)), `<stem>.synth.toml` + `.wav` (hornpipe), `<stem>.pdf` (MuseScore). |
 | `diff <a> <b> [-v]` | Measures whose notes differ, per part and overall. |
 | `compare <a> <b> [-o out.html]` | The side-by-side page. Renders nothing itself — run `render` first for audio players. |

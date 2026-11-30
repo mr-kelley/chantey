@@ -1,7 +1,7 @@
 \input texinfo   @c -*-texinfo-*-
 @c %**start of header
 @setfilename chantey.info
-@settitle chantey 0.7.0
+@settitle chantey 0.7.2
 @documentencoding UTF-8
 @c %**end of header
 
@@ -11,7 +11,7 @@
 @end direntry
 
 @copying
-This manual documents chantey version 0.7.0, a command-line pipeline that
+This manual documents chantey version 0.7.2, a command-line pipeline that
 turns written sheet music into audio, notation, measure-level diffs, and
 side-by-side comparison pages.
 @end copying
@@ -19,7 +19,7 @@ side-by-side comparison pages.
 @titlepage
 @title chantey
 @subtitle Sheet music @arrow{} sound & views
-@subtitle Version 0.7.0
+@subtitle Version 0.7.2
 @end titlepage
 
 @contents
@@ -180,6 +180,7 @@ error.
 
 @example
 chantey ingest @var{file} [-o @var{out.musicxml}] [--force]
+               [--omr-option @var{KEY}=@var{VALUE}]...
 @end example
 
 Produces the canonical MusicXML. @file{.mxl}/@file{.musicxml} input is
@@ -187,7 +188,15 @@ normalized as-is --- @emph{always prefer this path when it exists}:
 lossless, nothing to proof. @file{.pdf} input goes through Audiveris OMR
 (headless; chantey handles the flatpak sandbox plumbing) and prints the
 proofing reminder (@pxref{OMR and Proofing}). Metadata is carried through;
-a missing title is backfilled from the filename.
+a missing title is backfilled from the filename. A part's transposition is
+kept as the file gives it, even where it differs from its instrument's
+usual one.
+
+@option{--omr-option} (PDF input only, repeatable) passes
+@code{-option @var{KEY}=@var{VALUE}} to Audiveris, in order and unchecked.
+For a page whose beams Audiveris measured too thick and lost,
+@code{org.audiveris.omr.sheet.ScaleBuilder.beamMaxFraction=0.7} brought
+them back. With non-PDF input it is an error.
 
 @section render
 

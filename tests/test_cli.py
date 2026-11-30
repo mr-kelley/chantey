@@ -68,6 +68,8 @@ def test_ingest_normalizes_mxl(tmp_path, capsys):
     out = tmp_path / "tune.musicxml"
     assert out.exists()
     assert "Canonical score written" in capsys.readouterr().out
+    # non-clobbering on second run
+    assert main(["ingest", str(mxl)], deps=Deps()) == 1
 
 
 def test_ingest_titles_from_movement_title(tmp_path, capsys):
@@ -80,8 +82,84 @@ def test_ingest_titles_from_movement_title(tmp_path, capsys):
     capsys.readouterr()
     assert main(["info", str(tmp_path / "tune.musicxml")]) == 0
     assert "title: Solveig's Song" in capsys.readouterr().out
-    # non-clobbering on second run
-    assert main(["ingest", str(mxl)], deps=Deps()) == 1
+
+
+TRANSPOSED_PART = """<?xml version="1.0" encoding="UTF-8"?>
+<score-partwise version="4.0">
+  <part-list>
+    <score-part id="P1">
+      <part-name>{part}</part-name>
+      <score-instrument id="P1-I1"><instrument-name>{name}</instrument-name></score-instrument>
+      <midi-instrument id="P1-I1"><midi-program>{program}</midi-program></midi-instrument>
+    </score-part>
+  </part-list>
+  <part id="P1">
+    <measure number="1">
+      <attributes>
+        <divisions>1</divisions>
+        <time><beats>4</beats><beat-type>4</beat-type></time>
+        <clef><sign>G</sign><line>2</line></clef>
+        <transpose><diatonic>{diatonic}</diatonic><chromatic>{chromatic}</chromatic></transpose>
+      </attributes>
+      <note><pitch><step>C</step><octave>5</octave></pitch><duration>4</duration></note>
+    </measure>
+  </part>
+</score-partwise>
+"""
+
+
+@pytest.mark.parametrize(
+    "part, name, program, diatonic, chromatic",
+    [
+        # music21 used to write each back as its instrument's default: -2, -2, -7
+        ("Clarinets in A", "Clarinet", 72, -2, -3),
+        ("Trumpet in E", "Trumpet in E", 57, 2, 4),
+        ("Horn 1", "Horn 1", 61, -5, -8),
+    ],
+)
+def test_ingest_keeps_a_transposition_unlike_the_instruments_default(
+    tmp_path, capsys, part, name, program, diatonic, chromatic
+):
+    from chantey.scoreio import load_score
+
+    src = tmp_path / "part.xml"
+    src.write_text(
+        TRANSPOSED_PART.format(
+            part=part, name=name, program=program, diatonic=diatonic, chromatic=chromatic
+        )
+    )
+    assert main(["ingest", str(src), "-o", str(tmp_path / "out.musicxml")]) == 0
+    written = (tmp_path / "out.musicxml").read_text()
+    assert f"<diatonic>{diatonic}</diatonic>" in written
+    assert f"<chromatic>{chromatic}</chromatic>" in written
+    p = load_score(tmp_path / "out.musicxml").parts[0]
+    assert len(p.getInstruments(recurse=True)) == 1
+    assert p.getInstrument().transposition.semitones == chromatic
+    assert [n.pitch.midi for n in p.toSoundingPitch().recurse().notes] == [72 + chromatic]
+
+
+def test_load_score_keeps_an_instrument_change(tmp_path):
+    from music21 import converter, instrument, stream
+
+    from chantey.scoreio import load_score
+
+    score = build_score()
+    measures = score.parts[0].getElementsByClass(stream.Measure)
+    measures[0].insert(0, instrument.Flute())
+    measures[2].insert(0, instrument.Clarinet())  # B-flat: a transposition change
+    path = tmp_path / "change.musicxml"
+    write_musicxml(score, path)
+
+    def instruments(s):
+        p = s.parts[0]
+        return [
+            (i.getOffsetInHierarchy(p), i.transposition and i.transposition.semitones)
+            for i in p.getInstruments(recurse=True)
+        ]
+
+    # instruments at different offsets are not folded: as music21 reads them
+    assert instruments(load_score(path)) == instruments(converter.parse(str(path)))
+    assert [t for _, t in instruments(load_score(path))] == [None, -2]
 
 
 def test_ingest_pdf_runs_audiveris(tmp_path, capsys):
@@ -99,6 +177,35 @@ def test_ingest_pdf_runs_audiveris(tmp_path, capsys):
     assert (tmp_path / "scan.musicxml").exists()
     err = capsys.readouterr().err
     assert "proofing pass" in err  # OMR reminder
+
+
+def test_ingest_pdf_passes_omr_options(tmp_path, capsys):
+    mxl = tmp_path / "seed.mxl"
+    make_mxl(build_score(title="Scanned"), mxl)
+    deps, calls = fake_deps(tmp_path, mxl_source=mxl)
+    pdf = tmp_path / "scan.pdf"
+    pdf.write_bytes(b"%PDF")
+    beam = "org.audiveris.omr.sheet.ScaleBuilder.beamMaxFraction=0.7"
+    argv = ["ingest", str(pdf), "--omr-option", beam, "--omr-option", "k=v"]
+    assert main(argv, deps=deps) == 0
+    flatpak_call = calls[0]
+    i = flatpak_call.index("-option")
+    assert flatpak_call[i : i + 4] == ["-option", beam, "-option", "k=v"]
+
+
+@pytest.mark.parametrize("bad", ["novalue", "=v", "-k=v", " k=v"])
+def test_ingest_omr_option_must_be_key_value(tmp_path, bad):
+    with pytest.raises(SystemExit) as exc:
+        main(["ingest", str(tmp_path / "scan.pdf"), f"--omr-option={bad}"])
+    assert exc.value.code == 2
+
+
+def test_ingest_omr_option_refused_for_musicxml(tmp_path, capsys):
+    mxl = tmp_path / "tune.mxl"
+    make_mxl(build_score(title="Tune"), mxl)
+    assert main(["ingest", str(mxl), "--omr-option", "k=v"], deps=Deps()) == 1
+    assert "only to PDF input" in capsys.readouterr().err
+    assert not (tmp_path / "tune.musicxml").exists()
 
 
 def test_render_writes_all_outputs(score_file, tmp_path, capsys):

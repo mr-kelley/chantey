@@ -51,6 +51,18 @@ def _build_parser() -> argparse.ArgumentParser:
     p.add_argument("source", type=Path)
     p.add_argument("-o", "--output", type=Path, help="default: <source>.musicxml")
     p.add_argument("--force", action="store_true")
+    p.add_argument(
+        "--omr-option",
+        metavar="KEY=VALUE",
+        type=_omr_option,
+        action="append",
+        default=[],
+        help=(
+            "PDF input only: pass '-option KEY=VALUE' to Audiveris, e.g. "
+            "org.audiveris.omr.sheet.ScaleBuilder.beamMaxFraction=0.7 for a page "
+            "whose beams are lost. Repeatable; passed in order, unchecked"
+        ),
+    )
 
     p = sub.add_parser("render", help="render audio (piano + synth voices) and PDF")
     p.add_argument("score", type=Path)
@@ -126,6 +138,13 @@ def _build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _omr_option(value: str) -> str:
+    key, sep, _ = value.partition("=")
+    if not sep or not key or key != key.strip() or key.startswith("-"):
+        raise argparse.ArgumentTypeError(f"want KEY=VALUE, got {value!r}")
+    return value
+
+
 def _refuse_clobber(paths: list[Path], force: bool) -> None:
     if force:
         return
@@ -154,7 +173,7 @@ def _cmd_info(args, deps: Deps) -> int:
 def _cmd_ingest(args, deps: Deps) -> int:
     out = args.output or args.source.with_suffix(".musicxml")
     _refuse_clobber([out], args.force)
-    result = ingestmod.ingest(args.source, out, deps)
+    result = ingestmod.ingest(args.source, out, deps, omr_options=args.omr_option)
     _warn(result.warnings)
     print(f"Canonical score written: {out}" + ("  (via Audiveris OMR)" if result.used_omr else ""))
     print(format_info(score_info(result.score)))

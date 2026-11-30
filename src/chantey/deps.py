@@ -16,7 +16,7 @@ import shlex
 import shutil
 import signal
 import subprocess
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -95,11 +95,14 @@ def soundfont_path(deps: Deps) -> str:
     return path
 
 
-def audiveris_argv(flatpak: str, workdir: Path, pdf: Path, outdir: Path) -> list[str]:
+def audiveris_argv(
+    flatpak: str, workdir: Path, pdf: Path, outdir: Path, options: Sequence[str] = ()
+) -> list[str]:
     """Headless OMR. The flatpak sandbox only sees xdg-documents/pictures by
     default, so the working directory must be granted explicitly. The output
     directory is granted too: it is a host temp dir, and the sandbox has its
-    own private /tmp, so an ungranted export lands where chantey can't see it."""
+    own private /tmp, so an ungranted export lands where chantey can't see it.
+    Each of `options` (KEY=VALUE) is passed as Audiveris's `-option KEY=VALUE`."""
     return [
         flatpak,
         "run",
@@ -108,6 +111,7 @@ def audiveris_argv(flatpak: str, workdir: Path, pdf: Path, outdir: Path) -> list
         AUDIVERIS_APP,
         "-batch",
         "-export",
+        *(arg for option in options for arg in ("-option", option)),
         "-output",
         str(outdir),
         str(pdf),

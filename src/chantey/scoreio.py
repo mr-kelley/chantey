@@ -11,7 +11,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from music21 import bar, converter, key, meter, spanner, stream, tempo
+from music21 import bar, converter, instrument, key, meter, spanner, stream, tempo
 
 from .convert import expand_repeats
 from .errors import ScoreLoadError
@@ -29,7 +29,26 @@ def load_score(path: Path | str) -> stream.Score:
         raise ScoreLoadError(f"cannot parse {path.name}: {e}") from e
     if not isinstance(parsed, stream.Score):
         raise ScoreLoadError(f"{path.name} did not parse as a score")
+    _fold_split_transpositions(parsed)
     return parsed
+
+
+def _fold_split_transpositions(score: stream.Score) -> None:
+    """Keep a part's own <transpose> when it differs from its instrument's
+    default. music21's reader puts it on a second instrument at the same
+    offset, while getInstrument() and the writer read the first, so a
+    re-written file gets the default (cuthbertLab/music21#2235). Fold the
+    later instrument's transposition into the earlier and drop the later.
+    Does nothing once the reader stops splitting them."""
+    for part in score.parts:
+        seen: dict[tuple[int, float], instrument.Instrument] = {}
+        for inst in list(part.recurse().getElementsByClass(instrument.Instrument)):
+            site = inst.activeSite
+            where = (id(site), float(inst.offset))
+            first = seen.setdefault(where, inst)
+            if first is not inst:
+                first.transposition = inst.transposition
+                site.remove(inst)
 
 
 @dataclass

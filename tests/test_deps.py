@@ -47,6 +47,17 @@ def test_audiveris_argv_grants_filesystem():
     assert depsmod.AUDIVERIS_APP in argv
     assert "-batch" in argv and "-export" in argv
     assert argv[-1] == "/work/x.pdf"
+    assert "-option" not in argv
+
+
+def test_audiveris_argv_passes_options_in_order():
+    argv = depsmod.audiveris_argv(
+        "/usr/bin/flatpak", Path("/work"), Path("/work/x.pdf"), Path("/tmp/out"), ["a.b=1", "c=x=y"]
+    )
+    i = argv.index("-option")
+    assert argv[i : i + 4] == ["-option", "a.b=1", "-option", "c=x=y"]
+    assert argv.index("-export") < i < argv.index("-output")
+    assert argv[-1] == "/work/x.pdf"
 
 
 def test_mscore_env_is_headless():

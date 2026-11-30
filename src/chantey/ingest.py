@@ -5,6 +5,7 @@ no proofing pass)."""
 from __future__ import annotations
 
 import tempfile
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -32,14 +33,16 @@ class IngestResult:
     warnings: list[str] = field(default_factory=list)
 
 
-def ingest(source: Path, out: Path, deps: Deps) -> IngestResult:
+def ingest(source: Path, out: Path, deps: Deps, omr_options: Sequence[str] = ()) -> IngestResult:
     source = Path(source)
     used_omr = False
     warnings: list[str] = []
     if source.suffix.lower() == ".pdf":
         used_omr = True
-        score = _omr(source, deps)
+        score = _omr(source, deps, omr_options)
         warnings.append(OMR_LOSS_NOTE)
+    elif omr_options:
+        raise IngestError("--omr-option applies only to PDF input (Audiveris OMR)")
     elif source.suffix.lower() in (".mxl", ".musicxml", ".xml"):
         score = load_score(source)
     else:
@@ -49,12 +52,12 @@ def ingest(source: Path, out: Path, deps: Deps) -> IngestResult:
     return IngestResult(score=score, out=out, used_omr=used_omr, warnings=warnings)
 
 
-def _omr(pdf: Path, deps: Deps) -> stream.Score:
+def _omr(pdf: Path, deps: Deps, options: Sequence[str]) -> stream.Score:
     flatpak = depsmod.require_flatpak(deps)
     workdir = pdf.resolve().parent
     with tempfile.TemporaryDirectory(prefix="chantey-omr-") as tmp:
         outdir = Path(tmp)
-        argv = depsmod.audiveris_argv(flatpak, workdir, pdf.resolve(), outdir)
+        argv = depsmod.audiveris_argv(flatpak, workdir, pdf.resolve(), outdir, options)
         depsmod.run_checked(deps, argv, what="Audiveris OMR")
         exports = sorted(outdir.rglob("*.mxl"))
         if not exports:

@@ -1,4 +1,4 @@
-.TH CHANTEY 1 "2026-10-23" "chantey 0.7.0" "User Commands"
+.TH CHANTEY 1 "2026-11-27" "chantey 0.7.2" "User Commands"
 .SH NAME
 chantey \- sheet-music pipeline: canonical MusicXML to sound, notation, and comparisons
 .SH SYNOPSIS
@@ -17,6 +17,8 @@ chantey \- sheet-music pipeline: canonical MusicXML to sound, notation, and comp
 .RB [ \-o
 .IR out.musicxml ]
 .RB [ \-\-force ]
+.RB [ \-\-omr\-option
+.IR KEY = VALUE ]...
 .br
 .B chantey render
 .I score.musicxml
@@ -94,7 +96,7 @@ key with its
 as MIDI keys with SFZ note names (c4 = 60). An SFZ that cannot be read is a
 warning.
 .TP
-.BI "ingest " file " \fR[\fP\-o " out.musicxml "\fR]\fP [\-\-force]"
+.BI "ingest " file " \fR[\fP\-o " out.musicxml "\fR]\fP [\-\-force] \fR[\fP\-\-omr\-option " KEY=VALUE "\fR]\fP..."
 Produce the canonical MusicXML. For
 .B .mxl
 or
@@ -105,8 +107,20 @@ uncompressed canonical form. For
 input, run Audiveris OMR headless (chantey supplies the flatpak
 \-\-filesystem plumbing) and convert its export; a reminder of the known
 OMR loss classes and the proofing procedure is printed. Metadata is
-carried through; a missing title is backfilled from the filename.
+carried through; a missing title is backfilled from the filename. A
+part's transposition is kept as the file gives it, even where it differs
+from its instrument's usual one.
 Non\-clobbering.
+.RS
+.TP
+.BI \-\-omr\-option " KEY=VALUE"
+PDF input only: passed to Audiveris as
+.BI "\-option " KEY=VALUE\fR,\fP
+repeatable, in order, unchecked. For example,
+.B org.audiveris.omr.sheet.ScaleBuilder.beamMaxFraction=0.7
+recovers the beams of a page whose beams Audiveris measured too thick and
+lost. With non\-PDF input it is an error.
+.RE
 .TP
 .BI "render " score.musicxml " \fR[\fP\-\-voice " piano | synth | both "\fR]\fP \fR[\fP\-\-engine " fluidsynth | sfizz "\fR]\fP \fR[\fP\-\-sfz " path "\fR]\fP \fR[\fP\-\-fx " dry | light | default "\fR]\fP \fR[\fP\-\-expression " file "\fR]\fP [\-\-no\-pdf] [\-o " dir "\fR]\fP [\-\-force]"
 Render audio and notation. Outputs land beside the score (or in
