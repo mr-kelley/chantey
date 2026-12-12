@@ -297,3 +297,83 @@ def test_pairing_refuses_a_display_mismatch():
     assert drumkit.pair(xml, ok) == list(zip(ok, ["P1-hhc", "P1-snare"], strict=True))
     assert drumkit.pair(xml, swapped) is None
     assert drumkit.pair(xml, ok[:1]) is None
+
+
+def test_kit_voices_interleaved_in_the_file(tmp_path):
+    # voice 1 (beats 1-2), back to voice 2 (beats 1-4), back to voice 1 (beats 3-4)
+    def v1(drums):
+        return "".join(_note(d, False, "unpitched", voice="1") for d in drums)
+
+    body = (
+        v1(["hhc", "hhc", "hhc", "hhc"])
+        + "<backup><duration>4</duration></backup>"
+        + "".join(_note(d, False, "unpitched", voice="2") for d in ["kick"] * 8)
+        + "<backup><duration>4</duration></backup>"
+        + v1(["snare", "snare", "snare", "snare"])
+    )
+    onsets, _ = _onsets(_write(tmp_path, _score("unpitched", bars=[body])), tmp_path)
+    assert onsets == [(i * 5040, sorted([36, 42 if i < 4 else 38])) for i in range(8)]
+
+
+def test_a_one_drum_part_writes_as_music21_does(tmp_path):
+    from music21 import converter
+
+    text = _score("unpitched")
+    one = re.sub(r'<midi-instrument id="P1-(?!kick)[^"]*">.*?</midi-instrument>', "", text)
+    assert one.count("<midi-instrument") == 1
+    src = _write(tmp_path, one)
+    out = tmp_path / "canonical.musicxml"
+    assert main(["ingest", str(src), "-o", str(out)]) == 0
+    plain = converter.parse(str(src))
+    plain.metadata.composer = ""
+    ref = Path(plain.write("musicxml", fp=str(tmp_path / "plain.musicxml")))
+
+    def body(p):
+        return re.sub(r'<encoding-date>[^<]*|id="[^"]*"', "", p.read_text())
+
+    assert body(out) == body(ref)
+
+
+PIANO = (
+    '<score-part id="P0"><part-name>Piano</part-name></score-part>',
+    '<part id="P0"><measure number="1"><attributes><divisions>2</divisions>'
+    "<time><beats>4</beats><beat-type>4</beat-type></time><staves>2</staves>"
+    '<clef number="1"><sign>G</sign><line>2</line></clef>'
+    '<clef number="2"><sign>F</sign><line>4</line></clef></attributes>'
+    "<note><pitch><step>C</step><octave>5</octave></pitch><duration>8</duration>"
+    "<voice>1</voice><type>whole</type><staff>1</staff></note>"
+    "<backup><duration>8</duration></backup>"
+    "<note><pitch><step>C</step><octave>3</octave></pitch><duration>8</duration>"
+    "<voice>5</voice><type>whole</type><staff>2</staff></note>"
+    "</measure>{more}</part>",
+)
+
+
+def test_a_kit_beside_a_two_staff_piano(tmp_path):
+    text = _score("unpitched")
+    more = (
+        '<measure number="2"><note><rest/><duration>8</duration><voice>1</voice></note></measure>'
+    )
+    text = text.replace("<part-list>", "<part-list>" + PIANO[0]).replace(
+        '<part id="P1">', PIANO[1].format(more=more) + '<part id="P1">'
+    )
+    src = _write(tmp_path, text)
+    out = tmp_path / "canonical.musicxml"
+    assert main(["ingest", str(src), "-o", str(out)]) == 0
+    root = ET.parse(out).getroot()
+    drums = [p for p in root.findall("part") if p.find(".//unpitched") is not None]
+    assert len(root.findall("part")) == 2 and len(drums) == 1
+    refs = [n.find("instrument").get("id") for n in drums[0].iter("note")]
+    assert refs == [f"P1-{d}" for bar in (BAR1, BAR2) for slot in bar for d in slot]
+    onsets, _ = _onsets(out, tmp_path)
+    drum_onsets = [(t, [k for k in ks if k not in (48, 72)]) for t, ks in onsets]
+    assert [o for o in drum_onsets if o[1]] == _expected()
+
+
+def test_ingest_writes_instrument_after_duration(tmp_path):
+    src = _write(tmp_path, _score("unpitched"))
+    out = tmp_path / "canonical.musicxml"
+    assert main(["ingest", str(src), "-o", str(out)]) == 0
+    for n in ET.parse(out).getroot().iter("note"):
+        tags = [e.tag for e in n]
+        assert tags[tags.index("instrument") - 1] == "duration"
