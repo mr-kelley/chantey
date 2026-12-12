@@ -297,6 +297,8 @@ def test_pairing_refuses_a_display_mismatch():
     assert drumkit.pair(xml, ok) == list(zip(ok, ["P1-hhc", "P1-snare"], strict=True))
     assert drumkit.pair(xml, swapped) is None
     assert drumkit.pair(xml, ok[:1]) is None
+    an_octave_off = [note.Unpitched(displayName="G4"), note.Unpitched(displayName="C5")]
+    assert drumkit.pair(xml, an_octave_off) is None
 
 
 def test_kit_voices_interleaved_in_the_file(tmp_path):

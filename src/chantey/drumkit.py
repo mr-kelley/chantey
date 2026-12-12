@@ -90,7 +90,6 @@ def read_kit(score_part: ET.Element | None) -> Kit | None:
         iid = mi.get("id")
         try:
             key = int((mi.findtext("midi-unpitched") or "").strip()) - 1
-            channel = int((mi.findtext("midi-channel") or "10").strip()) - 1
         except ValueError:
             continue
         if iid is None or not 0 <= key <= 127:
@@ -99,26 +98,13 @@ def read_kit(score_part: ET.Element | None) -> Kit | None:
         drum.instrumentId = iid
         drum.instrumentName = names.get(iid)
         drum.percMapPitch = key
-        drum.midiChannel = channel if 0 <= channel <= 15 else 9
         drums[iid] = drum
     if not drums:
         return None
     elements = [
-        _bare(copy.deepcopy(e))
-        for e in score_part
-        if e.tag in ("score-instrument", "midi-instrument")
+        copy.deepcopy(e) for e in score_part if e.tag in ("score-instrument", "midi-instrument")
     ]
     return Kit(elements=elements, drums=drums)
-
-
-def _bare(el: ET.Element) -> ET.Element:
-    """Whitespace-only text and tails dropped, for music21's re-indenting."""
-    for e in el.iter():
-        if e.text is not None and not e.text.strip():
-            e.text = None
-        if e.tail is not None and not e.tail.strip():
-            e.tail = None
-    return el
 
 
 def xml_notes(part: ET.Element) -> list[tuple[str | None, int | None, str | None, ET.Element]]:
@@ -252,8 +238,6 @@ def _restore(kit: Kit, part: stream.Stream, xp: ET.Element, sp: ET.Element | Non
     for i, e in enumerate(kit.elements):
         sp.insert(at + i, copy.deepcopy(e))
     for (*_, el), n in zip(xml, notes, strict=True):
-        for ref in el.findall("instrument"):
-            el.remove(ref)
         drum = n.storedInstrument
         iid = getattr(drum, "instrumentId", None)
         if iid is None or iid not in kit.drums:
