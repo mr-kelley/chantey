@@ -540,3 +540,24 @@ def test_ingest_keeps_each_chord_notes_own_volume(tmp_path):
         if isinstance(x, chord.Chord)
     )
     assert [n.volume.velocity for n in back.notes] == [88, 88]  # 97.50 read back
+
+
+def test_write_canonical_keeps_a_chords_own_volume(tmp_path):
+    import xml.etree.ElementTree as ET
+
+    from music21 import chord, note, stream, volume
+
+    from chantey.scoreio import write_canonical
+
+    c = chord.Chord([note.Note("E4"), note.Note("G4")])
+    c.notes[0].volume.velocity = 40
+    c.notes[1].volume.velocity = 50
+    c._volume = volume.Volume(client=c, velocity=100)  # the chord's own, as set in code
+    part = stream.Part([c])
+    score = stream.Score([part])
+    write_canonical(score, tmp_path / "out.musicxml")
+    root = ET.parse(tmp_path / "out.musicxml").getroot()
+    assert [n.get("dynamics") for n in root.iter("note") if n.find("rest") is None] == [
+        "111.11",
+        "111.11",
+    ]
