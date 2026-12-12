@@ -13,6 +13,7 @@ from pathlib import Path
 
 from music21 import bar, chord, converter, instrument, key, meter, spanner, stream, tempo, volume
 
+from . import drumkit
 from .convert import expand_repeats
 from .errors import ScoreLoadError
 from .expression import tail_quarters
@@ -30,6 +31,7 @@ def load_score(path: Path | str) -> stream.Score:
     if not isinstance(parsed, stream.Score):
         raise ScoreLoadError(f"{path.name} did not parse as a score")
     _fold_split_transpositions(parsed)
+    drumkit.apply_kits(parsed, path)
     return parsed
 
 
@@ -170,6 +172,9 @@ def write_canonical(score: stream.Score, out: Path) -> None:
     if score.metadata is not None and score.metadata.composer is None:
         score.metadata.composer = ""
     _chord_volumes(score)
+    if drumkit.has_kits(score):  # music21's writer would drop the kit (drumkit.py)
+        Path(out).write_bytes(drumkit.canonical_bytes(score))
+        return
     score.write("musicxml", fp=str(out))
 
 
