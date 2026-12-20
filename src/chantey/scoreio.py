@@ -11,7 +11,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from music21 import bar, converter, instrument, key, meter, spanner, stream, tempo
+from music21 import bar, chord, converter, instrument, key, meter, spanner, stream, tempo, volume
 
 from .convert import expand_repeats
 from .errors import ScoreLoadError
@@ -169,4 +169,28 @@ def write_canonical(score: stream.Score, out: Path) -> None:
     # metadata honest (verified against music21 10.5.0).
     if score.metadata is not None and score.metadata.composer is None:
         score.metadata.composer = ""
+    _chord_volumes(score)
     score.write("musicxml", fp=str(out))
+
+
+def _chord_volumes(score: stream.Score) -> None:
+    """Give each chord whose notes carry written dynamics a volume of its own.
+    music21's reader puts a <note>'s dynamics= on that note, inside the chord,
+    while its writer reads only the chord's volume, which the reader leaves
+    unset: every note of the chord lost its value in the canonical file
+    (verified against music21 10.5.0). The chord gets the mean of its notes'
+    exact scalars, so a chord whose notes share one value keeps it exactly;
+    the writer has one value per chord, so notes that differ get the mean.
+    The notes' own volumes are left as they are."""
+    for c in score.recurse().getElementsByClass(chord.ChordBase):
+        if c._volume is not None:  # the chord's own (reading .volume would make one)
+            continue
+        scalars = [
+            n.volume.velocityScalar
+            for n in c.notes
+            if n.hasVolumeInformation() and n.volume.velocityScalar is not None
+        ]
+        if scalars:
+            # as ChordBase.volume's getter caches one; its setter would clear
+            # the notes' own volumes
+            c._volume = volume.Volume(client=c, velocityScalar=sum(scalars) / len(scalars))
