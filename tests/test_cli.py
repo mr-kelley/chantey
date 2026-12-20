@@ -422,3 +422,142 @@ def test_render_plays_transposing_parts_at_sounding_pitch(score_file, tmp_path):
     toml = (path.parent / f"{path.stem}.synth.toml").read_text()
     first_track = toml.split("[[track]]")[1]
     assert set(re.findall(r"pitch = ([\d.]+)", first_track)) == {"220.000", "246.942"}
+
+
+CHORD_DYNAMICS = """<?xml version="1.0" encoding="UTF-8"?>
+<score-partwise version="4.0">
+  <part-list><score-part id="P1"><part-name>Piano</part-name></score-part></part-list>
+  <part id="P1">
+    <measure number="1">
+      <attributes>
+        <divisions>1</divisions>
+        <time><beats>4</beats><beat-type>4</beat-type></time>
+        <clef><sign>{sign}</sign>{line}</clef>
+      </attributes>
+      {notes}
+    </measure>
+  </part>
+</score-partwise>
+"""
+
+
+def _pitched(step, octave, dyn=None, chord=False):
+    attr = f' dynamics="{dyn}"' if dyn is not None else ""
+    mark = "<chord/>" if chord else ""
+    return (
+        f"<note{attr}>{mark}<pitch><step>{step}</step><octave>{octave}</octave></pitch>"
+        "<duration>1</duration><type>quarter</type></note>"
+    )
+
+
+def _unpitched(step, octave, dyn=None, chord=False):
+    attr = f' dynamics="{dyn}"' if dyn is not None else ""
+    mark = "<chord/>" if chord else ""
+    return (
+        f"<note{attr}>{mark}<unpitched><display-step>{step}</display-step>"
+        f"<display-octave>{octave}</display-octave></unpitched>"
+        "<duration>1</duration><type>quarter</type></note>"
+    )
+
+
+def _ingest_dynamics(tmp_path, notes, sign="G", line="<line>2</line>"):
+    """Ingest a one-bar score; return each written <note>'s dynamics= (None if absent)."""
+    import xml.etree.ElementTree as ET
+
+    src = tmp_path / "chords.musicxml"
+    src.write_text(CHORD_DYNAMICS.format(sign=sign, line=line, notes="".join(notes)))
+    out = tmp_path / "out.musicxml"
+    assert main(["ingest", str(src), "-o", str(out)]) == 0
+    root = ET.parse(out).getroot()
+    return [n.get("dynamics") for n in root.iter("note") if n.find("rest") is None]
+
+
+def test_ingest_keeps_a_chords_written_dynamics(tmp_path):
+    # music21 reads dynamics= onto each chord note, but its writer reads the
+    # chord's own volume, which the reader leaves unset: the whole chord lost
+    # its value in the canonical file
+    notes = [
+        _pitched("C", 3, "82.22"),
+        _pitched("A", 3, "108.89"),
+        _pitched("C", 4, "108.89", chord=True),
+        _pitched("F", 4, "108.89", chord=True),
+        _pitched("D", 4, "120.00"),
+        _pitched("F", 4, "120.00", chord=True),
+    ]
+    assert _ingest_dynamics(tmp_path, notes) == [
+        "82.22",
+        "108.89",
+        "108.89",
+        "108.89",
+        "120.00",
+        "120.00",
+    ]
+
+
+def test_ingest_writes_a_mixed_chords_mean_dynamics(tmp_path):
+    # music21 writes one value per chord: notes that differ get their mean
+    notes = [_pitched("E", 4, "105"), _pitched("G", 4, "90", chord=True)]
+    assert _ingest_dynamics(tmp_path, notes) == ["97.50", "97.50"]
+
+
+def test_ingest_keeps_an_unpitched_chords_dynamics(tmp_path):
+    notes = [
+        _unpitched("C", 5, "100.00"),
+        _unpitched("F", 4, "100.00", chord=True),
+        _unpitched("G", 5, "60.00"),
+    ]
+    got = _ingest_dynamics(tmp_path, notes, sign="percussion", line="")
+    assert got == ["100.00", "100.00", "60.00"]
+
+
+def test_ingest_leaves_a_chord_without_dynamics_without(tmp_path):
+    notes = [
+        _pitched("E", 4),
+        _pitched("G", 4, chord=True),
+        _pitched("C", 4, "97.78"),
+    ]
+    assert _ingest_dynamics(tmp_path, notes) == [None, None, "97.78"]
+
+
+def test_ingest_keeps_each_chord_notes_own_volume(tmp_path):
+    from music21 import chord
+
+    from chantey.scoreio import load_score
+
+    notes = [_pitched("E", 4, "105"), _pitched("G", 4, "90", chord=True)]
+    src = tmp_path / "chords.musicxml"
+    src.write_text(CHORD_DYNAMICS.format(sign="G", line="<line>2</line>", notes="".join(notes)))
+    from chantey.ingest import ingest
+
+    result = ingest(src, tmp_path / "out.musicxml", Deps())
+    c = next(x for x in result.score.recurse().notes if isinstance(x, chord.Chord))
+    # the canonical write sets the chord's value; each note keeps its own
+    assert [n.volume.velocity for n in c.notes] == [94, 81]
+    assert c.volume.velocityScalar == pytest.approx((105 + 90) / 2 * 90 / 12700)
+    back = next(
+        x
+        for x in load_score(tmp_path / "out.musicxml").recurse().notes
+        if isinstance(x, chord.Chord)
+    )
+    assert [n.volume.velocity for n in back.notes] == [88, 88]  # 97.50 read back
+
+
+def test_write_canonical_keeps_a_chords_own_volume(tmp_path):
+    import xml.etree.ElementTree as ET
+
+    from music21 import chord, note, stream, volume
+
+    from chantey.scoreio import write_canonical
+
+    c = chord.Chord([note.Note("E4"), note.Note("G4")])
+    c.notes[0].volume.velocity = 40
+    c.notes[1].volume.velocity = 50
+    c._volume = volume.Volume(client=c, velocity=100)  # the chord's own, as set in code
+    part = stream.Part([c])
+    score = stream.Score([part])
+    write_canonical(score, tmp_path / "out.musicxml")
+    root = ET.parse(tmp_path / "out.musicxml").getroot()
+    assert [n.get("dynamics") for n in root.iter("note") if n.find("rest") is None] == [
+        "111.11",
+        "111.11",
+    ]
