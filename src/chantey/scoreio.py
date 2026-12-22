@@ -24,7 +24,8 @@ def load_score(path: Path | str) -> stream.Score:
     if not path.exists():
         raise ScoreLoadError(f"no such file: {path}")
     try:
-        parsed = converter.parse(str(path))
+        # forceSource: music21's cache of this path can hold an older version of the file
+        parsed = converter.parse(str(path), forceSource=True)
     except Exception as e:  # music21 raises a zoo of exception types
         raise ScoreLoadError(f"cannot parse {path.name}: {e}") from e
     if not isinstance(parsed, stream.Score):
