@@ -1,4 +1,5 @@
 import copy
+import os
 import shutil
 from pathlib import Path
 
@@ -160,6 +161,28 @@ def test_load_score_keeps_an_instrument_change(tmp_path):
     # instruments at different offsets are not folded: as music21 reads them
     assert instruments(load_score(path)) == instruments(converter.parse(str(path)))
     assert [t for _, t in instruments(load_score(path))] == [None, -2]
+
+
+@pytest.mark.parametrize("cache", ["outdated", "damaged"])
+def test_load_score_reads_the_file_not_music21s_cache(tmp_path, cache):
+    """music21 trusts its cache of a path whenever the cache is newer than the file."""
+    from music21 import converter
+
+    from chantey.scoreio import load_score
+
+    score = build_score()
+    path, new = tmp_path / "tune.musicxml", tmp_path / "new.musicxml"
+    write_musicxml(score, path)
+    write_musicxml(score.transpose(2), new)
+    converter.parse(str(path))
+    cached = converter.PickleFilter(path).getPickleFp(zipType="gz")
+    if cache == "damaged":
+        cached.write_bytes(cached.read_bytes()[:-20])
+    older = cached.stat().st_mtime - 60
+    os.utime(new, (older, older))
+    new.replace(path)  # like mv: the file keeps its older time
+
+    assert [n.pitch.midi for n in load_score(path).parts[0].recurse().notes][:2] == [62, 64]
 
 
 def test_ingest_pdf_runs_audiveris(tmp_path, capsys):
